@@ -1,5 +1,5 @@
 import { google } from "@ai-sdk/google";
-import { generateText } from "ai";
+import { generateTextResponse } from "./generate-text-response";
 import { GOOGLE_MODEL_BASIC } from "../constants";
 import { logTokenUsage } from "./token-usage";
 
@@ -23,7 +23,7 @@ export async function summarizeText(
     return text;
   }
 
-  const { text: summaryCandidate, usage } = await generateText({
+  const { text: summaryCandidate, usage } = await generateTextResponse("/summarize", {
     model: google(GOOGLE_MODEL_BASIC),
     maxRetries: 0, // callers fall back to truncation; retries only delay the reply
     system: systemPrompt.replace("{{limit}}", String(limitChars)),

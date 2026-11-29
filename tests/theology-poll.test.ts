@@ -47,10 +47,13 @@ import {
 import { THEOLOGY_POLL_GROK_MODEL } from "../constants";
 
 describe("theology poll generation", () => {
+  let originalAntigravityPath: string | undefined;
   let originalValidationFlag: string | undefined;
 
   beforeEach(() => {
+    originalAntigravityPath = process.env.ANTIGRAVITY_ACP_PATH;
     originalValidationFlag = process.env.GEMINI_DECISIONS_THEOLOGY_POLL_VALIDATION;
+    delete process.env.ANTIGRAVITY_ACP_PATH;
     process.env.GEMINI_DECISIONS_THEOLOGY_POLL_VALIDATION = "off";
     calls.length = 0;
     generateTextImpl = undefined;
@@ -63,6 +66,9 @@ describe("theology poll generation", () => {
   });
 
   afterEach(() => {
+    if (originalAntigravityPath !== undefined) {
+      process.env.ANTIGRAVITY_ACP_PATH = originalAntigravityPath;
+    }
     if (originalValidationFlag === undefined) {
       delete process.env.GEMINI_DECISIONS_THEOLOGY_POLL_VALIDATION;
     } else {

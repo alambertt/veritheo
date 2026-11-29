@@ -7,6 +7,7 @@ import {
   type PartialTextOptions,
 } from "./generate-text-response";
 import { logTokenUsage } from "./token-usage";
+import { buildSourcesMessage } from "./sources";
 import {
   logGeminiDecision,
   noul,
@@ -150,7 +151,8 @@ export async function verifyMessageContent(
     .filter(Boolean)
     .join("\n");
 
-  const { text, usage } = await generateTextResponse(
+  const { text, sources, usage, antigravity } = await generateTextResponse(
+    "/verify",
     {
       model: google(GOOGLE_MODEL_LATEST),
       system: verifyPrompt,
@@ -170,5 +172,6 @@ export async function verifyMessageContent(
   );
   logTokenUsage("/verify", usage);
 
-  return { text };
+  const sourceList = antigravity ? buildSourcesMessage(sources) : undefined;
+  return { text: sourceList ? `${text}\n\n${sourceList}` : text };
 }

@@ -131,6 +131,7 @@ export async function detectUserHeresy(
     .join("\n");
 
   const { text, usage } = await generateTextResponse(
+    "/my_heresy",
     {
       // model: zhipu(ZHIPU_MODEL),
       model: google(GOOGLE_MODEL_LATEST),

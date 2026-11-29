@@ -99,6 +99,7 @@ import {
   resolvePersona,
 } from "./services/persona";
 import { installConsoleRedaction } from "./services/log-redaction";
+import { setTokenUsageDatabase } from "./services/token-usage";
 
 installConsoleRedaction();
 config();
@@ -148,6 +149,7 @@ const parseUserIdEnv = (name: string): number | undefined => {
 
 const bot = new Bot(token);
 const database = initializeDatabase();
+setTokenUsageDatabase(database);
 const DEFAULT_UNTOUCHABLE_USER_IDS: number[] = [];
 const configuredUntouchableUserIds = parseUserIdListEnv("UNTOUCHABLE_USER_IDS");
 const UNTOUCHABLE_USER_IDS =

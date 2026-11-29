@@ -37,6 +37,36 @@ El enrutamiento de respuestas está siempre activo. [Gemini Decisions](https://a
 
 Para respuestas sencillas, el bot usa Gemini 3.8 Flash sin búsqueda web y con un límite de 400 tokens. Para respuestas complejas o de complejidad incierta, usa Gemini 4 Hydrogen. Si falla la generación con Gemini, Grok conserva el mismo nivel de respuesta.
 
+## Antigravity
+
+Veritheo puede usar Antigravity primero para generar texto, buscar en la web y clasificar mensajes. Instala la CLI oficial e inicia sesión con `agy acp --login` en la cuenta del proceso del bot. Configura `ANTIGRAVITY_ACP_PATH` con la ruta absoluta a `agy`. Si la variable está vacía, el bot usa la API directamente.
+
+Usa una cuenta personal con Google AI Pro y desactiva `Use AI Credits` en la CLI. Así, al agotarse la cuota, Antigravity puede devolver el error y Veritheo pasa a la API. Google documenta ACP para clientes compatibles. Confirma la cobertura del uso como bot y revisa las opciones de privacidad antes de activarlo.
+
+Las respuestas de Antigravity se entregan al completar el turno. Si el servicio falla, se agota la cuota o la respuesta no cumple el formato, Veritheo usa la API de esa operación. Para búsquedas, Veritheo exige que la herramienta termine y que el resultado incluya enlaces. Los límites de espera son 30 segundos para generación y 8 segundos para clasificación.
+
+Para respuestas rápidas y clasificaciones, el puente prefiere Flash si está disponible y Hydrogen con razonamiento bajo en su lugar. Para las demás respuestas, prefiere Hydrogen con razonamiento medio. La API conserva los modelos configurados en Veritheo.
+
+El bot mantiene los filtros locales y los umbrales de clasificación. Antigravity estima las probabilidades con un modelo generativo. Verifica esas estimaciones con casos representativos antes de activar la moderación.
+
+## Consumo de modelos
+
+La tabla `llm_token_usage` guarda el uso de Antigravity, Gemini, Gemini Decisions y Grok. Solo guarda métricas. Un valor `NULL` indica que el proveedor o el SDK no informó ese dato. ACP informa uso de contexto, por lo que sus conteos por llamada quedan en `NULL`. Los tokens de caché ya están incluidos en la entrada. Los tokens de razonamiento ya están incluidos en la salida. Si Gemini divide una generación en varias respuestas, el SDK suma el uso en una fila.
+
+Esta consulta muestra el mes actual en UTC. Ejecútala en `sqlite3 -readonly veritheo.sqlite`.
+
+```sql
+SELECT provider, model, service_tier, COUNT(*) AS calls,
+       COUNT(input_tokens) AS calls_with_input_usage,
+       SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
+       SUM(cached_input_tokens) AS cached_input_tokens,
+       SUM(tool_input_tokens) AS tool_input_tokens,
+       SUM(google_search_queries) AS google_search_queries
+FROM llm_token_usage
+WHERE recorded_at >= unixepoch('now', 'start of month')
+GROUP BY provider, model, service_tier;
+```
+
 ## Ejecución
 
 ```bash

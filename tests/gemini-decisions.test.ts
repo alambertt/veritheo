@@ -18,6 +18,7 @@ import {
 } from "../services/theology-poll";
 import { rankGroupContextMessages } from "../services/group-context-ranking";
 import { banUser, listBannedUserIds, setupSchema } from "../services/sqlite";
+import { setTokenUsageDatabase } from "../services/token-usage";
 import {
   isPromptInjectionMessage,
   isServerOperationRequest,
@@ -59,6 +60,7 @@ const FEATURE_ENV_NAMES = [
 
 const originalEnvironment = new Map<string, string | undefined>();
 const ENV_NAMES = [
+  "ANTIGRAVITY_ACP_PATH",
   "GOOGLE_GENERATIVE_AI_API_KEY",
   ...FEATURE_ENV_NAMES.flatMap((name) => [name, name.replace("GEMINI_DECISIONS_", "TYPESAFE_")]),
 ];
@@ -94,6 +96,36 @@ describe("Gemini Decisions integrations", () => {
       } else {
         process.env[name] = original;
       }
+    }
+  });
+
+  it("records reported usage even when a decision answer fails validation", async () => {
+    using db = new Database(":memory:");
+    setupSchema(db);
+    setTokenUsageDatabase(db);
+    activate("GEMINI_DECISIONS_SPAM_GUARD");
+    fetchMock
+      .mockResolvedValueOnce(mockJudgment({ spam: { type: "noul", noul: 1.1 } }))
+      .mockResolvedValueOnce(Response.json({ answers: { spam: { type: "noul", noul: 0.1 } } }));
+
+    try {
+      expect(await isSpamMessage("A message")).toBe(false);
+      expect(await isSpamMessage("Another message")).toBe(false);
+      expect(db.query(`
+        SELECT provider, model, operation, input_tokens, output_tokens, total_tokens
+        FROM llm_token_usage ORDER BY id
+      `).all()).toEqual([
+        {
+          provider: "google", model: "gemini-decision-1", operation: "spam-guard",
+          input_tokens: 12, output_tokens: 0, total_tokens: 12,
+        },
+        {
+          provider: "google", model: "gemini-decision-1", operation: "spam-guard",
+          input_tokens: null, output_tokens: null, total_tokens: null,
+        },
+      ]);
+    } finally {
+      setTokenUsageDatabase(undefined);
     }
   });
 

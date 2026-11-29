@@ -42,6 +42,7 @@ export async function roastMessageContent(
     .join("\n");
 
   const { text, usage } = await generateTextResponse(
+    "/roast",
     {
       model: google(GOOGLE_MODEL_BASIC),
       system: roastPrompt,

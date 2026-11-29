@@ -94,6 +94,7 @@ export async function askHandler(
       : (google.tools.googleSearch({}) as Tool<any, any>);
     const { text, sources, providerMetadata, usage } =
       await generateTextResponse(
+        route,
         {
           model: google(googleModel),
           maxRetries: 0,
@@ -142,6 +143,7 @@ export async function askHandler(
     const webSearchTool = useFastModel ? undefined : xai.tools.webSearch({});
     const { text, sources, providerMetadata, usage } =
       await generateTextResponse(
+        `${route}_grok_fallback`,
         {
           model: xai.responses(GROK_REPLY_MODEL),
           ...(useFastModel ? { maxOutputTokens: 400 } : {}),

@@ -72,6 +72,28 @@ const CREATE_LLM_JOBS_CHAT_INDEX = `
     ON llm_jobs (chat_id, status, created_at, id);
 `;
 
+const CREATE_LLM_TOKEN_USAGE_TABLE = `
+  CREATE TABLE IF NOT EXISTS llm_token_usage (
+    id INTEGER PRIMARY KEY,
+    recorded_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    operation TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    service_tier TEXT,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    total_tokens INTEGER,
+    cached_input_tokens INTEGER,
+    reasoning_tokens INTEGER,
+    tool_input_tokens INTEGER,
+    google_search_queries INTEGER
+  );
+`;
+const CREATE_LLM_TOKEN_USAGE_DATE_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_llm_token_usage_recorded_at
+    ON llm_token_usage (recorded_at);
+`;
+
 const CREATE_CHAT_PAUSE_STATES_TABLE = `
   CREATE TABLE IF NOT EXISTS chat_pause_states (
     chat_id INTEGER PRIMARY KEY,
@@ -235,6 +257,8 @@ export function setupSchema(db: Database) {
   ensureColumn(db, "llm_jobs", "reply_model_tier", "TEXT");
   db.run(CREATE_LLM_JOBS_STATUS_INDEX);
   db.run(CREATE_LLM_JOBS_CHAT_INDEX);
+  db.run(CREATE_LLM_TOKEN_USAGE_TABLE);
+  db.run(CREATE_LLM_TOKEN_USAGE_DATE_INDEX);
   db.run(CREATE_CHAT_PAUSE_STATES_TABLE);
   db.run(CREATE_CHAT_PERSONAS_TABLE);
   migrateChatPersonasToThreadScope(db);

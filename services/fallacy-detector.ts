@@ -36,6 +36,7 @@ export async function detectMessageFallacies(
     .join("\n");
 
   const { text, usage } = await generateTextResponse(
+    "/fallacy_detector",
     {
       model: google(GOOGLE_MODEL_BASIC),
       system: fallacyDetectorPrompt,

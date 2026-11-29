@@ -6,17 +6,22 @@ import {
   REPLY_SYSTEM_INSTRUCTIONS,
   resolveBotReplyStrategy,
 } from "../services/reply-routing";
+const originalAntigravityPath = process.env.ANTIGRAVITY_ACP_PATH;
 const originalApiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
 const originalLegacyFlag = process.env.TYPESAFE_REPLY_ROUTING;
 let fetchMock: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 
 beforeEach(() => {
+  delete process.env.ANTIGRAVITY_ACP_PATH;
   process.env.GOOGLE_GENERATIVE_AI_API_KEY = "test-key";
   fetchMock = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected request"));
 });
 
 afterEach(() => {
   fetchMock.mockRestore();
+  if (originalAntigravityPath !== undefined) {
+    process.env.ANTIGRAVITY_ACP_PATH = originalAntigravityPath;
+  }
   process.env.GOOGLE_GENERATIVE_AI_API_KEY = originalApiKey;
   process.env.TYPESAFE_REPLY_ROUTING = originalLegacyFlag;
 });

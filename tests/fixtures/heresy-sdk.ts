@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { Database } from "bun:sqlite";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { setupSchema } from "../../services/sqlite";
+import { setTokenUsageDatabase } from "../../services/token-usage";
 
 let requests: RequestInit[] = [];
 let statuses: number[] = [];
@@ -17,11 +20,24 @@ const provider = createGoogleGenerativeAI({
       });
     }
     const status = statuses.shift() ?? 200;
-    return new Response(JSON.stringify(status === 200 ? {
+    const body = JSON.stringify(status === 200 ? {
       candidates: [{ content: { role: "model", parts: [{ text: "Complete analysis" }] }, finishReason: "STOP" }],
-      usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
-    } : { error: { code: status, message: "This model is currently experiencing high demand. Please try again later.", status: "UNAVAILABLE" } }), {
-      status, headers: { "content-type": "application/json", "retry-after-ms": retryAfter },
+      usageMetadata: {
+        promptTokenCount: 10,
+        candidatesTokenCount: 3,
+        cachedContentTokenCount: 4,
+        thoughtsTokenCount: 2,
+        toolUsePromptTokenCount: 1,
+        totalTokenCount: 16,
+      },
+    } : { error: { code: status, message: "This model is currently experiencing high demand. Please try again later.", status: "UNAVAILABLE" } });
+    const streaming = status === 200 && String(_input).includes(":streamGenerateContent");
+    return new Response(streaming ? `data: ${body}\n\n` : body, {
+      status,
+      headers: {
+        "content-type": streaming ? "text/event-stream" : "application/json",
+        "retry-after-ms": retryAfter,
+      },
     });
   }) as typeof fetch,
 });
@@ -34,6 +50,29 @@ beforeEach(() => { requests = []; statuses = []; retryAfter = "1"; hang = false;
 afterEach(() => mock.restore());
 
 describe("real SDK /my_heresy retry policy with mocked HTTP", () => {
+  it.each([false, true])("records one usage row after a retry with streaming=%s", async (streaming) => {
+    using db = new Database(":memory:");
+    setupSchema(db);
+    setTokenUsageDatabase(db);
+    statuses = [503, 200];
+    try {
+      const options = streaming ? { onPartialText: () => {} } : undefined;
+      expect((await detectUserHeresy(input, options)).text).toBe("Complete analysis");
+      expect(requests).toHaveLength(2);
+      expect(db.query("SELECT * FROM llm_token_usage").all()).toEqual([
+        {
+          id: 1, recorded_at: expect.any(Number),
+          operation: "/my_heresy", provider: "google", model: "gemini-4-hydrogen",
+          service_tier: "flex", input_tokens: 10, output_tokens: 5, total_tokens: 16,
+          cached_input_tokens: 4, reasoning_tokens: 2, tool_input_tokens: 1,
+          google_search_queries: null,
+        },
+      ]);
+    } finally {
+      setTokenUsageDatabase(undefined);
+    }
+  });
+
   it("recovers from one saturation failure on the same model and Flex tier", async () => {
     statuses = [503, 200];
     expect((await detectUserHeresy(input)).text).toBe("Complete analysis");

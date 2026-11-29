@@ -247,7 +247,7 @@ export async function generateTheologyQuizPoll(
   const language = detectPromptLanguage(topic, hasUserPrompt);
 
   const generateAttempt = async (): Promise<TheologyQuizPoll> => {
-    const { text, usage } = await generateTextResponse({
+    const { text, usage } = await generateTextResponse('/theology_poll', {
       model: xai.responses(THEOLOGY_POLL_GROK_MODEL),
       system: 'You generate concise, orthodox Christian theology quiz polls for Telegram. Return only valid JSON.',
       messages: [
@@ -256,7 +256,7 @@ export async function generateTheologyQuizPoll(
           content: buildPollGenerationPrompt(topic, hasUserPrompt),
         },
       ],
-    });
+    }, { validateAntigravityText: text => parseTheologyQuizPollJson(text, topic) });
     logTokenUsage('/theology_poll', usage);
     return parseTheologyQuizPollJson(text, topic);
   };

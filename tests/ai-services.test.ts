@@ -1,15 +1,28 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 let originalGeminiKey: string | undefined;
+let originalAntigravityPath: string | undefined;
 
 beforeEach(() => {
   originalGeminiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+  originalAntigravityPath = process.env.ANTIGRAVITY_ACP_PATH;
   delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+  delete process.env.ANTIGRAVITY_ACP_PATH;
 });
 
 afterEach(() => {
-  if (originalGeminiKey !== undefined) {
+  if (originalGeminiKey === undefined) {
+    delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+  } else {
     process.env.GOOGLE_GENERATIVE_AI_API_KEY = originalGeminiKey;
+  }
+  if (originalAntigravityPath === undefined) {
+    delete process.env.ANTIGRAVITY_ACP_PATH;
+  } else {
+    process.env.ANTIGRAVITY_ACP_PATH = originalAntigravityPath;
   }
 });
 
@@ -42,7 +55,7 @@ mock.module("ai", () => ({
 }));
 
 mock.module("@ai-sdk/google", () => ({
-  google: Object.assign((model: string) => ({ model }), {
+  google: Object.assign((model: string) => ({ model, modelId: model, provider: "google.generative-ai" }), {
     tools: {
       googleSearch: () => "mock-search-tool",
     },
@@ -67,8 +80,32 @@ import { askHandler } from "../services/ask";
 import { detectMessageFallacies } from "../services/fallacy-detector";
 import { detectUserHeresy } from "../services/heresy";
 import { roastMessageContent } from "../services/roast";
+import { isPromptInjectionMessage } from "../services/spam-guard";
 import { summarizeText } from "../services/summarize";
+import { generateTheologyQuizPoll } from "../services/theology-poll";
+import { setTokenUsageDatabase } from "../services/token-usage";
 import { verifyMessageContent } from "../services/verify";
+
+async function withAntigravityFixture(scenario: string, test: (db: Database) => Promise<void>) {
+  using db = new Database(":memory:");
+  setupSchema(db);
+  const directory = await mkdtemp(join(tmpdir(), "veritheo-acp-test-"));
+  const executable = join(directory, scenario);
+  try {
+    const fixture = await Bun.file(new URL("fixtures/antigravity-acp.ts", import.meta.url)).text();
+    await writeFile(executable, `#!${process.execPath}\n${fixture}`, { mode: 0o700 });
+    process.env.ANTIGRAVITY_ACP_PATH = executable;
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY = "test-key-must-not-reach-acp";
+    setTokenUsageDatabase(db);
+    await test(db);
+    const attempts = (await readFile(executable + ".calls", "utf8")).trim().split("\n");
+    expect(attempts).toHaveLength(1);
+    expect(await Bun.file(join(attempts[0]!, ".agents")).exists()).toBe(false);
+  } finally {
+    setTokenUsageDatabase(undefined);
+    await rm(directory, { recursive: true, force: true });
+  }
+}
 
 describe("AI-backed services", () => {
   beforeEach(() => {
@@ -110,6 +147,78 @@ describe("AI-backed services", () => {
     expect(lastCall.tools).toBeUndefined();
     expect(lastCall.maxOutputTokens).toBe(400);
     expect(lastCall.providerOptions.google.thinkingConfig).toEqual({ thinkingLevel: "low" });
+  });
+
+  it.each(["success", "quota", "permission"])("tries ACP before Gemini API in the %s case", async (scenario) => {
+    await withAntigravityFixture(scenario, async db => {
+      const options = { replyModelTier: "fast" as const };
+      const result = await askHandler("Question?", undefined, options);
+      if (scenario === "success") {
+        expect(result.text).toBe("Antigravity reply");
+        expect(calls).toHaveLength(0);
+        expect(db.query("SELECT provider, model, input_tokens FROM llm_token_usage").all()).toEqual([
+          { provider: "antigravity", model: "gemini-3.8-flash-low", input_tokens: null },
+        ]);
+      } else {
+        expect(result.text).toBe("mocked text result");
+        expect((await askHandler("Question?", undefined, options)).text).toBe("mocked text result");
+        expect(calls).toHaveLength(2);
+        expect(db.query("SELECT provider FROM llm_token_usage").all()).toEqual([]);
+      }
+    });
+  });
+
+  it.each(["search", "search-no-output", "unverified-search"])("requires evidence from the ACP search tool in the %s case", async scenario => {
+    await withAntigravityFixture(scenario, async () => {
+      const result = await askHandler("Question?");
+      if (scenario !== "unverified-search") {
+        expect(result.text).toStartWith("Antigravity reply with search");
+        expect(result.sources).toEqual([{ sourceType: "url", url: "https://example.org/source" }]);
+        expect(calls).toHaveLength(0);
+      } else {
+        expect(result.text).toBe("mocked text result");
+        expect(calls).toHaveLength(1);
+      }
+    });
+  });
+
+  it.each(["decision", "invalid-decision"])("keeps the existing moderation threshold in the %s case", async scenario => {
+    await withAntigravityFixture(scenario, async () => {
+      const decisionsFlag = process.env.GEMINI_DECISIONS_PROMPT_INJECTION_GUARD;
+      process.env.GEMINI_DECISIONS_PROMPT_INJECTION_GUARD = "on";
+      const fetchMock = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+        answers: { injection: { type: "noul", noul: 0.1 } },
+      }));
+      try {
+        expect(await isPromptInjectionMessage("Synthetic message")).toBe(scenario === "decision");
+        expect(fetchMock).toHaveBeenCalledTimes(scenario === "decision" ? 0 : 1);
+      } finally {
+        fetchMock.mockRestore();
+        if (decisionsFlag === undefined) delete process.env.GEMINI_DECISIONS_PROMPT_INJECTION_GUARD;
+        else process.env.GEMINI_DECISIONS_PROMPT_INJECTION_GUARD = decisionsFlag;
+      }
+    });
+  });
+
+  it.each(["poll", "invalid-poll"])("uses the Grok API only when the ACP quiz needs fallback in the %s case", async scenario => {
+    await withAntigravityFixture(scenario, async () => {
+      const previousFlag = process.env.GEMINI_DECISIONS_THEOLOGY_POLL_VALIDATION;
+      process.env.GEMINI_DECISIONS_THEOLOGY_POLL_VALIDATION = "off";
+      generatedText = JSON.stringify({
+        question: "Pregunta de respaldo", options: ["A", "B", "C", "D"],
+        correctOptionId: 0, explanation: "Explicación.",
+      });
+      try {
+        const poll = await generateTheologyQuizPoll("Libros de la Biblia");
+        expect(poll.question).toBe(scenario === "poll"
+          ? "¿Qué libro viene después de Génesis?"
+          : "Pregunta de respaldo");
+        expect(calls).toHaveLength(scenario === "poll" ? 0 : 1);
+      } finally {
+        if (previousFlag === undefined) delete process.env.GEMINI_DECISIONS_THEOLOGY_POLL_VALIDATION;
+        else process.env.GEMINI_DECISIONS_THEOLOGY_POLL_VALIDATION = previousFlag;
+      }
+    });
   });
 
   it("falls back to grok when google fails with a transient socket error", async () => {
