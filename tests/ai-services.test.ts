@@ -182,6 +182,19 @@ describe("AI-backed services", () => {
     });
   });
 
+  it("gives Antigravity 60 seconds for a response with web search", async () => {
+    await withAntigravityFixture("search", async () => {
+      const timer = spyOn(globalThis, "setTimeout");
+      try {
+        await askHandler("Question?");
+        expect(timer.mock.calls.map(([, delay]) => delay)).toContain(60_000);
+        expect(calls).toHaveLength(0);
+      } finally {
+        timer.mockRestore();
+      }
+    });
+  });
+
   it.each(["decision", "invalid-decision"])("keeps the existing moderation threshold in the %s case", async scenario => {
     await withAntigravityFixture(scenario, async () => {
       const decisionsFlag = process.env.GEMINI_DECISIONS_PROMPT_INJECTION_GUARD;

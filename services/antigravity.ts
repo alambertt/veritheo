@@ -4,7 +4,8 @@ import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 
-const DEADLINE_MS = 30_000;
+const DEFAULT_DEADLINE_MS = 30_000;
+const WEB_SEARCH_DEADLINE_MS = 60_000;
 const RETRY_DELAY_MS = 60_000;
 const MAX_STDOUT_BYTES = 256 * 1024;
 type WebSource = { sourceType: "url"; url: string };
@@ -77,7 +78,7 @@ async function promptAgent(
     child.stdout.destroy();
     child.kill("SIGKILL");
   };
-  const timer = setTimeout(stop, DEADLINE_MS);
+  const timer = setTimeout(stop, webSearch ? WEB_SEARCH_DEADLINE_MS : DEFAULT_DEADLINE_MS);
   signal?.addEventListener("abort", stop, { once: true });
   child.once("error", stop);
   child.stdin.on("error", stop);

@@ -43,7 +43,7 @@ Veritheo puede usar Antigravity primero para generar texto, buscar en la web y c
 
 Usa una cuenta personal con Google AI Pro y desactiva `Use AI Credits` en la CLI. Así, al agotarse la cuota, Antigravity puede devolver el error y Veritheo pasa a la API. Google documenta ACP para clientes compatibles. Confirma la cobertura del uso como bot y revisa las opciones de privacidad antes de activarlo.
 
-Las respuestas de Antigravity se entregan al completar el turno. Si el servicio falla, se agota la cuota o la respuesta no cumple el formato, Veritheo usa la API de esa operación. Para búsquedas, Veritheo exige que la herramienta termine y que el resultado incluya enlaces. Los límites de espera son 30 segundos para generación y 8 segundos para clasificación.
+Las respuestas de Antigravity se entregan al completar el turno. Si el servicio falla, se agota la cuota o la respuesta no cumple el formato, Veritheo usa la API de esa operación. Para búsquedas, Veritheo exige que la herramienta termine y que el resultado incluya enlaces. Los límites de espera son 60 segundos para respuestas con búsqueda web, 30 segundos para respuestas sin búsqueda y 8 segundos para clasificación.
 
 Para respuestas rápidas y clasificaciones, el puente prefiere Flash si está disponible y Hydrogen con razonamiento bajo en su lugar. Para las demás respuestas, prefiere Hydrogen con razonamiento medio. La API conserva los modelos configurados en Veritheo.
 
